@@ -5,7 +5,7 @@ set -e
 # Setup Script: VS Code, MySQL, Python, Edge, git-desktop, docker, postman.
 # ------------------------------------------
 
-#I have update step 3 if not worked try download and uncomment step 4 then run again if worked ignore step 1 start at step 2
+#I have update step 3 if not worked try download mysql workbench manually and uncomment step 3 manual then run again.
 # step 1: First download MySQL Workbench installer
 #   Path : https://dev.mysql.com/downloads/workbench/
 #   EG:   mysql-workbench-community_8.0.43-1ubuntu22.04_amd64.deb
@@ -163,8 +163,31 @@ sudo apt install -y python3 python3-pip python3-venv
 sudo snap install postman || true
 sudo apt autoremove -y
 
+# ------------------------------------------------
+# Step 9: Chrome
+# ------------------------------------------------
+sudo apt install -y wget gnupg ca-certificates
+
+KEYRING="/usr/share/keyrings/google-chrome.gpg"
+LISTFILE="/etc/apt/sources.list.d/google-chrome.list"
+
+if [ ! -f "$KEYRING" ]; then
+  echo "Adding Google signing key..."
+  wget -q -O - https://dl.google.com/linux/linux_signing_key.pub | \
+  sudo gpg --dearmor -o "$KEYRING"
+fi
+
+if [ ! -f "$LISTFILE" ]; then
+  echo "Adding Chrome repository..."
+  echo "deb [arch=amd64 signed-by=$KEYRING] http://dl.google.com/linux/chrome/deb/ stable main" | \
+  sudo tee "$LISTFILE" > /dev/null
+fi
+
+sudo apt update
+sudo apt install -y google-chrome-stable
+
 # -------------------------------
-# Step 8: Confirmation Messages
+# Confirmation Messages
 # -------------------------------
 echo "------------------------------------------------"
 echo "✅ Installation complete!"
@@ -172,9 +195,11 @@ echo "🛠 MySQL Server and Workbench installed."
 echo "📝 VS Code installed."
 echo "🐍 Python installed."
 echo "🌐 Microsoft Edge installed."
-echo "GitHub desktop installed"
-echo "Postman installed"
-echo "Docker installed"
+echo "🌐 Chrome installed."
+echo "🛠 GitHub desktop installed"
+echo "🛠 Postman installed"
+echo "🐳 Docker installed"
+echo "---------------------------------------"
 echo "------------------------------------------------"
 
 echo ""
