@@ -186,6 +186,11 @@ fi
 sudo apt update
 sudo apt install -y google-chrome-stable
 
+# --- Desktop & Input Customization ---
+# Map Caps Lock to Control for a better development workflow
+echo "Setting Caps Lock to Control..."
+gsettings set org.gnome.desktop.input-sources xkb-options "['ctrl:nocaps']"
+
 # -------------------------------
 # Confirmation Messages
 # -------------------------------
