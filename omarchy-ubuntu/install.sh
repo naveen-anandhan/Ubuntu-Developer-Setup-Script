@@ -47,12 +47,51 @@ update-desktop-database "$DESKTOP_DIR" >/dev/null 2>&1 || true
 # Initialize default theme (Tokyo Night with live video wallpaper)
 python3 -c "import sys; sys.path.insert(0, '$APP_DIR'); from omarchy_core import apply_theme, load_state; s = load_state(); apply_theme(s.get('theme') or 'tokyo-night')"
 
-# Enable GNOME Shell extension (requires active session DBus)
+# Enable GNOME Shell extension now (if session DBus is active) AND ensure it
+# auto-enables automatically on the next login/reboot with zero manual steps.
 if gnome-extensions enable omarchy-wallpaper@local >/dev/null 2>&1; then
     echo "    [ok] GNOME Shell extension enabled!"
 else
-    echo "    [info] Extension installed. Log out & log back in once, then run:"
-    echo "           gnome-extensions enable omarchy-wallpaper@local"
+    # Persist into dconf enabled-extensions directly when gsettings is available
+    if command -v gsettings >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+        python3 - <<'PYEOF' || true
+import ast, subprocess
+try:
+    cur = subprocess.check_output(
+        ["gsettings", "get", "org.gnome.shell", "enabled-extensions"],
+        text=True,
+        stderr=subprocess.DEVNULL,
+    ).strip()
+    if cur.startswith("@as"):
+        exts = []
+    else:
+        exts = list(ast.literal_eval(cur))
+    if "omarchy-wallpaper@local" not in exts:
+        exts.append("omarchy-wallpaper@local")
+        val = "[" + ", ".join(repr(e) for e in exts) + "]"
+        subprocess.run(
+            ["gsettings", "set", "org.gnome.shell", "enabled-extensions", val],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+except Exception:
+    pass
+PYEOF
+    fi
+
+    # One-shot autostart safety net: enables on first login after reboot, then deletes itself
+    mkdir -p "$HOME/.config/autostart"
+    cat > "$HOME/.config/autostart/omarchy-enable-extension.desktop" <<'AUTOEOF'
+[Desktop Entry]
+Type=Application
+Name=Enable Omarchy Live Wallpaper Extension
+Exec=sh -c 'sleep 3 && gnome-extensions enable omarchy-wallpaper@local && rm -f "$HOME/.config/autostart/omarchy-enable-extension.desktop"'
+Hidden=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+AUTOEOF
+    echo "    [ok] Extension queued to auto-enable automatically on next login/reboot!"
 fi
 
 echo ""

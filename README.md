@@ -30,11 +30,7 @@ You will be asked to create a MySQL root password if not already configured, and
 
 ## Omarchy Live Video Wallpaper
 
-After rebooting/logging in once, make sure the extension is enabled:
-
-```bash
-gnome-extensions enable omarchy-wallpaper@local
-```
+After rebooting/logging in, the Omarchy extension **enables automatically** — no extra commands needed.
 
 Then:
 - **Open settings GUI:** `omarchy-settings` (or launch **Omarchy Themes** from the app menu)
