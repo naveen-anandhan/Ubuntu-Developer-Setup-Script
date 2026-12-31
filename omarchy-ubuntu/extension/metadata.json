@@ -1,0 +1,8 @@
+{
+  "uuid": "omarchy-wallpaper@local",
+  "name": "Omarchy Themes & Live Wallpaper",
+  "description": "Omarchy-inspired theme switcher and native Wayland desktop video wallpaper engine for Ubuntu GNOME. Drop any .mp4/.webm/.mkv/.mov/.gif into ~/.config/omarchy/backgrounds/<theme>/ to play it as your live desktop wallpaper.",
+  "shell-version": ["46", "47", "48", "49", "50"],
+  "settings-schema": "org.gnome.shell.extensions.omarchy-wallpaper",
+  "version": 1
+}

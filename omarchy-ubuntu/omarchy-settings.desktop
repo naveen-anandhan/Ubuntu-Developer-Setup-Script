@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Omarchy Themes
+Comment=Omarchy-style theme switcher and live video wallpaper settings for Ubuntu
+Exec=omarchy-settings
+Icon=preferences-desktop-wallpaper
+Terminal=false
+Type=Application
+Categories=Settings;DesktopSettings;GTK;
+Keywords=theme;wallpaper;video;live;omarchy;background;
+StartupNotify=true

@@ -14,6 +14,7 @@ set -euo pipefail
 #   - Python 3 (pip, venv)
 #   - Postman (snap)
 #   - Git & CLI essentials (curl, wget, gnupg, ca-certificates)
+#   - Omarchy Themes & Live Video Wallpaper (16 themes, 10 live MP4s, GNOME extension)
 #   - Optional: Caps Lock -> Ctrl remap (GNOME)
 #
 # Usage:
@@ -25,6 +26,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 ARCH=$(dpkg --print-architecture)
 UBUNTU_CODENAME=$(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TMP_DIR"' EXIT
 
@@ -236,7 +238,45 @@ else
 fi
 
 # ------------------------------------------------------------------
-# Step 8: Cleanup & Desktop Customization
+# Step 8: Omarchy Themes & Live Video Wallpaper (GNOME / Wayland)
+# ------------------------------------------------------------------
+echo "🎬 Installing Omarchy Themes & Live Video Wallpaper..."
+sudo apt install -y \
+    python3-gi \
+    python3-cairo \
+    gir1.2-glib-2.0 \
+    gir1.2-gtk-4.0 \
+    gir1.2-adw-1 \
+    gir1.2-gstreamer-1.0 \
+    gstreamer1.0-tools \
+    gstreamer1.0-plugins-base \
+    gstreamer1.0-plugins-good \
+    gstreamer1.0-plugins-ugly \
+    gstreamer1.0-libav \
+    gstreamer1.0-gl \
+    libglib2.0-bin \
+    desktop-file-utils \
+    zenity
+
+# Optional video thumbnailer (available on newer Ubuntu releases; Python fallback exists)
+sudo apt install -y gst-video-thumbnailer || true
+
+OMARCHY_SRC="$SCRIPT_DIR/omarchy-ubuntu"
+if [ ! -f "$OMARCHY_SRC/install.sh" ]; then
+    echo "⬇️  Fetching Omarchy wallpaper files from GitHub..."
+    git clone --depth 1 https://github.com/naveen-anandhan/Ubuntu-Developer-Setup-Script.git "$TMP_DIR/repo"
+    OMARCHY_SRC="$TMP_DIR/repo/omarchy-ubuntu"
+fi
+
+if [ -f "$OMARCHY_SRC/install.sh" ]; then
+    chmod +x "$OMARCHY_SRC/install.sh"
+    "$OMARCHY_SRC/install.sh"
+else
+    echo "⚠️  Could not locate omarchy-ubuntu/install.sh; skipping video wallpaper setup."
+fi
+
+# ------------------------------------------------------------------
+# Step 9: Cleanup & Desktop Customization
 # ------------------------------------------------------------------
 sudo apt autoremove -y
 
@@ -259,7 +299,13 @@ echo "🌐 Google Chrome"
 echo "🐙 GitHub Desktop"
 echo "📮 Postman"
 echo "🐳 Docker Engine & Docker Desktop"
+echo "🎬 Omarchy Themes & Live Wallpaper (run: omarchy-settings)"
 echo "⌨️  Caps Lock mapped to Control (GNOME)"
+echo "------------------------------------------------"
+echo "ℹ️  After reboot/login, enable the wallpaper extension if not active yet:"
+echo "    gnome-extensions enable omarchy-wallpaper@local"
+echo "ℹ️  Add any video wallpaper anytime:"
+echo "    omarchy-bg add ~/Downloads/your-video.mp4"
 echo "------------------------------------------------"
 
 read -r -p "🔁 Reboot now to finalize Docker setup? [y/N]: " REBOOT_CHOICE

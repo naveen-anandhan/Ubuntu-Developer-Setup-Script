@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+omarchy-ubuntu/assets/
+omarchy-ubuntu/extension/schemas/gschemas.compiled
