@@ -49,8 +49,18 @@ class MonitorWallpaperWindow(Gtk.ApplicationWindow):
         self.monitor = monitor
         self._current_path = ""
         self._is_intro = False
+        self._loop = True
+        self._paused = False
+        self._muted = True
+        self._volume = 0.0
+        self._on_intro_finished = None
         self._ended_handler = 0
         self._error_handler = 0
+        self._restart_idle_id = 0
+        self._watchdog_id = 0
+        self._last_ts = -1
+        self._stall_ticks = 0
+        self._recovery_attempts = 0
 
         self.set_decorated(False)
         self.set_resizable(True)
@@ -74,6 +84,14 @@ class MonitorWallpaperWindow(Gtk.ApplicationWindow):
         self.picture.set_content_fit(fit)
 
     def _clear_media(self) -> None:
+        if self._restart_idle_id:
+            GLib.source_remove(self._restart_idle_id)
+            self._restart_idle_id = 0
+        if self._watchdog_id:
+            GLib.source_remove(self._watchdog_id)
+            self._watchdog_id = 0
+        self._last_ts = -1
+        self._stall_ticks = 0
         if self.media_file is not None:
             if self._ended_handler:
                 self.media_file.disconnect(self._ended_handler)
@@ -86,6 +104,85 @@ class MonitorWallpaperWindow(Gtk.ApplicationWindow):
             self.media_file = None
         self.picture.set_paintable(None)
 
+    def _schedule_loop_restart(self) -> None:
+        if self._restart_idle_id or not self._loop or self._is_intro or self._paused:
+            return
+        self._restart_idle_id = GLib.idle_add(self._restart_loop)
+
+    def _restart_loop(self) -> bool:
+        self._restart_idle_id = 0
+        if self.media_file is not None and self._loop and not self._is_intro and not self._paused:
+            self._last_ts = -1
+            self._stall_ticks = 0
+            self.media_file.seek(0)
+            self.media_file.set_playing(True)
+        return GLib.SOURCE_REMOVE
+
+    def _check_playback_health(self) -> bool:
+        mf = self.media_file
+        if mf is None or not self._loop or self._is_intro or self._paused:
+            self._last_ts = -1
+            self._stall_ticks = 0
+            return GLib.SOURCE_CONTINUE
+
+        if mf.get_error() is not None:
+            if self._recovery_attempts < 5 and self._current_path:
+                self._recovery_attempts += 1
+                sys.stderr.write(
+                    f"[omarchy-player] Recovering {self._current_path} from error (attempt {self._recovery_attempts})\n"
+                )
+                sys.stderr.flush()
+                self.load_video(
+                    self._current_path,
+                    muted=self._muted,
+                    volume=self._volume,
+                    loop=self._loop,
+                    paused=self._paused,
+                    is_intro=self._is_intro,
+                    on_intro_finished=self._on_intro_finished,
+                    force_reload=True,
+                )
+                return GLib.SOURCE_REMOVE
+            return GLib.SOURCE_CONTINUE
+
+        if mf.get_ended():
+            self._schedule_loop_restart()
+            return GLib.SOURCE_CONTINUE
+
+        if not mf.get_playing():
+            mf.set_playing(True)
+
+        ts = mf.get_timestamp()
+        if mf.get_duration() > 0 and ts == self._last_ts:
+            self._stall_ticks += 1
+            if self._stall_ticks == 2:
+                mf.seek(0)
+                mf.set_playing(True)
+            elif self._stall_ticks >= 4 and self._recovery_attempts < 5 and self._current_path:
+                self._recovery_attempts += 1
+                sys.stderr.write(
+                    f"[omarchy-player] Reloading stalled video {self._current_path} (attempt {self._recovery_attempts})\n"
+                )
+                sys.stderr.flush()
+                self.load_video(
+                    self._current_path,
+                    muted=self._muted,
+                    volume=self._volume,
+                    loop=self._loop,
+                    paused=self._paused,
+                    is_intro=self._is_intro,
+                    on_intro_finished=self._on_intro_finished,
+                    force_reload=True,
+                )
+                return GLib.SOURCE_REMOVE
+        else:
+            if ts > 0 and self._last_ts >= 0 and ts != self._last_ts:
+                self._recovery_attempts = 0
+            self._last_ts = ts
+            self._stall_ticks = 0
+
+        return GLib.SOURCE_CONTINUE
+
     def load_video(
         self,
         path: str,
@@ -96,8 +193,15 @@ class MonitorWallpaperWindow(Gtk.ApplicationWindow):
         paused: bool = False,
         is_intro: bool = False,
         on_intro_finished=None,
+        force_reload: bool = False,
     ) -> None:
-        if path == self._current_path and self.media_file is not None and is_intro == self._is_intro:
+        if (
+            not force_reload
+            and path == self._current_path
+            and self.media_file is not None
+            and is_intro == self._is_intro
+            and loop == self._loop
+        ):
             self.update_playback(muted=muted, volume=volume, paused=paused)
             return
 
@@ -106,13 +210,24 @@ class MonitorWallpaperWindow(Gtk.ApplicationWindow):
             sys.stderr.write(f"[omarchy-player] Missing video: {path}\n")
             return
 
+        if path != self._current_path:
+            self._recovery_attempts = 0
+
         self._clear_media()
         self._current_path = path
         self._is_intro = is_intro
+        self._loop = loop
+        self._paused = paused
+        self._muted = muted
+        self._volume = volume
+        self._on_intro_finished = on_intro_finished
 
         gfile = Gio.File.new_for_path(str(p.resolve()))
         mf = Gtk.MediaFile.new_for_file(gfile)
-        mf.set_loop(loop)
+        # Always disable GTK's built-in looping: on GTK 4.22 / GStreamer 1.28,
+        # GtkGstMediaFileBuiltin.set_loop(True) freezes permanently at EOS.
+        # We loop manually on notify::ended via seek(0) + set_playing(True).
+        mf.set_loop(False)
         # Only primary monitor plays audio to avoid echo across multiple monitors
         effective_muted = muted if self.monitor_index == 0 else True
         mf.set_muted(effective_muted)
@@ -125,8 +240,12 @@ class MonitorWallpaperWindow(Gtk.ApplicationWindow):
                 sys.stderr.flush()
 
         def _on_ended(_m, _pspec):
-            if self._is_intro and mf.get_ended() and callable(on_intro_finished):
+            if mf is not self.media_file or not mf.get_ended():
+                return
+            if self._is_intro and callable(on_intro_finished):
                 on_intro_finished()
+            elif self._loop and not self._paused:
+                self._schedule_loop_restart()
 
         self._error_handler = mf.connect("notify::error", _on_error)
         self._ended_handler = mf.connect("notify::ended", _on_ended)
@@ -135,9 +254,23 @@ class MonitorWallpaperWindow(Gtk.ApplicationWindow):
         self.picture.set_paintable(mf)
         mf.set_playing(not paused)
 
+        if self._loop and not self._is_intro:
+            self._watchdog_id = GLib.timeout_add_seconds(3, self._check_playback_health)
+
     def update_playback(self, *, muted: bool, volume: float, paused: bool) -> None:
         if self.media_file is None:
             return
+        self._muted = muted
+        self._volume = volume
+        self._paused = paused
+        if paused:
+            if self._restart_idle_id:
+                GLib.source_remove(self._restart_idle_id)
+                self._restart_idle_id = 0
+            self._last_ts = -1
+            self._stall_ticks = 0
+        elif self._loop and not self._is_intro and self.media_file.get_ended():
+            self.media_file.seek(0)
         effective_muted = muted if self.monitor_index == 0 else True
         self.media_file.set_muted(effective_muted)
         self.media_file.set_volume(max(0.0, min(1.0, float(volume))))
